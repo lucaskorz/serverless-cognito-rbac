@@ -1,7 +1,7 @@
 import { response } from "../../utils/response.js";
-import { validateRole } from "../../utils/validateRole.js";
+import { Role, validateRole } from "../../utils/validateRole.js";
 
-export const handler = validateRole('admins', async () => {
+export const handler = validateRole([Role.ADMIN], async () => {
   return response(201, {
     message: 'Lesson successfully created!',
   });
