@@ -1,0 +1,11 @@
+export const env = {
+  COGNITO_CLIENT_ID: process.env.COGNITO_CLIENT_ID!,
+  COGNITO_POOL_ID: process.env.COGNITO_POOL_ID!,
+  VALKEY_HOST: process.env.VALKEY_HOST!,
+  VALKEY_PORT: Number(process.env.VALKEY_PORT ?? 6379),
+  VALKEY_READER_HOST: process.env.VALKEY_READER_HOST!,
+  VALKEY_READER_PORT: Number(process.env.VALKEY_READER_PORT ?? 6380),
+  VALKEY_USE_TLS: process.env.VALKEY_USE_TLS === 'true',
+  VALKEY_REQUEST_TIMEOUT_MS: Number(process.env.VALKEY_REQUEST_TIMEOUT_MS ?? 5000),
+  VALKEY_EXAMPLE_TTL_SECONDS: Number(process.env.VALKEY_EXAMPLE_TTL_SECONDS ?? 300),
+};

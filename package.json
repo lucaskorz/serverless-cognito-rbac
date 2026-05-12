@@ -1,0 +1,35 @@
+{
+	"type": "module",
+	"scripts": {
+		"deploy": "cross-env NODE_OPTIONS=--no-deprecation serverless deploy",
+		"package": "cross-env NODE_OPTIONS=--no-deprecation serverless package",
+		"print": "cross-env NODE_OPTIONS=--no-deprecation serverless print"
+	},
+	"pnpm": {
+		"supportedArchitectures": {
+			"os": [
+				"current",
+				"linux"
+			],
+			"cpu": [
+				"current",
+				"x64"
+			],
+			"libc": [
+				"glibc"
+			]
+		}
+	},
+	"dependencies": {
+		"@aws-sdk/client-cognito-identity-provider": "^3.1045.0",
+		"@valkey/valkey-glide": "^2.3.1",
+		"aws-lambda": "^1.0.7",
+		"zod": "^4.4.3"
+	},
+	"devDependencies": {
+		"@types/aws-lambda": "^8.10.161",
+		"@types/node": "^25.7.0",
+		"cross-env": "^10.1.0",
+		"typescript": "^6.0.3"
+	}
+}

@@ -1,0 +1,302 @@
+org: lkorz
+service: rbac-cognito
+
+params:
+  dev:
+    valkeySecurityGroupId: sg-02c7d8cffc3baaa93
+    valkeySubnetIds:
+      - subnet-0813575e1c19c0e33
+      - subnet-029111502fca4867d
+      - subnet-027d17c5e09e0fa5d
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  stage: ${opt:stage, 'dev'}
+  region: sa-east-1
+  architecture: arm64
+  memorySize: 128
+  timeout: 10
+  logRetentionInDays: 14
+  tracing:
+    lambda: true
+    apiGateway: true
+  environment:
+    COGNITO_CLIENT_ID: !Ref UserPoolClient
+    COGNITO_POOL_ID: !Ref UserPool
+    VALKEY_HOST: !GetAtt ValkeyCache.Endpoint.Address
+    VALKEY_PORT: !GetAtt ValkeyCache.Endpoint.Port
+    VALKEY_READER_HOST: !GetAtt ValkeyCache.ReaderEndpoint.Address
+    VALKEY_READER_PORT: !GetAtt ValkeyCache.ReaderEndpoint.Port
+    VALKEY_USE_TLS: 'true'
+    VALKEY_REQUEST_TIMEOUT_MS: '5000'
+    VALKEY_EXAMPLE_TTL_SECONDS: '300'
+  httpApi:
+    cors:
+      allowedOrigins:
+        - '*'
+      allowedHeaders:
+        - Content-Type
+        - Authorization
+      allowedMethods:
+        - '*'
+    authorizers:
+      CognitoAuthorizer:
+        type: jwt
+        identitySource: $request.header.Authorization
+        issuerUrl: !GetAtt UserPool.ProviderURL
+        audience:
+          - !Ref UserPoolClient
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - cognito-idp:CreateGroup
+            - cognito-idp:ListGroups
+            - cognito-idp:DeleteGroup
+            - cognito-idp:AdminAddUserToGroup
+            - cognito-idp:ListUsersInGroup
+            - cognito-idp:AdminRemoveUserFromGroup
+          Resource: !GetAtt UserPool.Arn
+
+package:
+  individually: true
+  patterns:
+    - '!node_modules/@valkey/**'
+    - '!node_modules/.pnpm/@valkey+valkey-glide*/**'
+
+build:
+  esbuild:
+    bundle: true
+    minify: true
+    sourcemap: false
+    external:
+      - '@valkey/valkey-glide'
+    exclude:
+      - '@valkey/valkey-glide'
+
+layers:
+  valkey:
+    path: layers/valkey
+    name: ${self:service}-${sls:stage}-valkey
+    description: Valkey GLIDE Node.js client.
+    compatibleRuntimes:
+      - nodejs20.x
+    compatibleArchitectures:
+      - x86_64
+
+functions:
+  signup:
+    handler: src/functions/auth/signup.handler
+    events:
+      - httpApi:
+          method: POST
+          path: /auth/signup
+  confirmSignup:
+    handler: src/functions/auth/confirmSignup.handler
+    events:
+      - httpApi:
+          method: POST
+          path: /auth/signup/confirm
+  signin:
+    handler: src/functions/auth/signin.handler
+    events:
+      - httpApi:
+          method: POST
+          path: /auth/signin
+  createLesson:
+    handler: src/functions/lessons/createLesson.handler
+    events:
+      - httpApi:
+          method: POST
+          path: /lessons
+          authorizer:
+            name: CognitoAuthorizer
+  createRole:
+    handler: src/functions/roles/createRole.handler
+    events:
+      - httpApi:
+          method: POST
+          path: /roles
+          authorizer:
+            name: CognitoAuthorizer
+  listRoles:
+    handler: src/functions/roles/listRoles.handler
+    events:
+      - httpApi:
+          method: GET
+          path: /roles
+          authorizer:
+            name: CognitoAuthorizer
+  deleteRole:
+    handler: src/functions/roles/deleteRole.handler
+    events:
+      - httpApi:
+          method: DELETE
+          path: /roles/{roleName}
+          authorizer:
+            name: CognitoAuthorizer
+  addRoleToUser:
+    handler: src/functions/roles/addRoleToUser.handler
+    events:
+      - httpApi:
+          method: POST
+          path: /roles/{roleName}
+          authorizer:
+            name: CognitoAuthorizer
+  listRoleUsers:
+    handler: src/functions/roles/listRoleUsers.handler
+    events:
+      - httpApi:
+          method: GET
+          path: /roles/{roleName}/users
+          authorizer:
+            name: CognitoAuthorizer
+  removeUserRole:
+    handler: src/functions/roles/removeUserRole.handler
+    events:
+      - httpApi:
+          method: DELETE
+          path: /roles/{roleName}/users
+          authorizer:
+            name: CognitoAuthorizer
+  valkeyExample:
+    handler: src/functions/cache/valkeyExample.handler
+    memorySize: 1028
+    architecture: x86_64
+    layers:
+      - !Ref ValkeyLambdaLayer
+    vpc:
+      securityGroupIds:
+        - ${param:valkeySecurityGroupId}
+      subnetIds: ${param:valkeySubnetIds}
+    events:
+      - httpApi:
+          method: GET
+          path: /cache/valkey/example
+          authorizer:
+            name: CognitoAuthorizer
+  listValkeyKeys:
+    handler: src/functions/cache/listValkeyKeys.handler
+    memorySize: 1028
+    architecture: x86_64
+    layers:
+      - !Ref ValkeyLambdaLayer
+    vpc:
+      securityGroupIds:
+        - ${param:valkeySecurityGroupId}
+      subnetIds: ${param:valkeySubnetIds}
+    events:
+      - httpApi:
+          method: GET
+          path: /cache/valkey/keys
+          authorizer:
+            name: CognitoAuthorizer
+            
+resources:
+  Resources:
+    UserPool:
+      Type: AWS::Cognito::UserPool
+      Properties:
+        UserPoolName: ${self:service}-${sls:stage}-user-pool
+        AdminCreateUserConfig:
+          AllowAdminCreateUserOnly: false
+        MfaConfiguration: OFF
+        AccountRecoverySetting:
+          RecoveryMechanisms:
+            - Name: verified_email
+              Priority: 1
+        Policies:
+          PasswordPolicy:
+            MinimumLength: 8
+            RequireLowercase: true
+            RequireNumbers: true
+            RequireSymbols: false
+            RequireUppercase: true
+            TemporaryPasswordValidityDays: 7
+        UsernameAttributes:
+          - email
+        AutoVerifiedAttributes:
+          - email
+        UserAttributeUpdateSettings:
+          AttributesRequireVerificationBeforeUpdate:
+            - email
+        Schema:
+          - Name: email
+            Required: true
+            Mutable: true
+          - Name: given_name
+            Required: true
+            Mutable: true
+          - Name: role
+            Mutable: true
+            AttributeDataType: String
+    UserPoolClient:
+      Type: AWS::Cognito::UserPoolClient
+      Properties:
+        ClientName: ${self:service}-${sls:stage}-user-pool-client
+        UserPoolId: !Ref UserPool
+        GenerateSecret: false
+        PreventUserExistenceErrors: ENABLED
+        AccessTokenValidity: 1
+        IdTokenValidity: 1
+        RefreshTokenValidity: 30
+        TokenValidityUnits:
+          AccessToken: hours
+          IdToken: hours
+          RefreshToken: days
+        ExplicitAuthFlows:
+          - ALLOW_USER_PASSWORD_AUTH
+          - ALLOW_REFRESH_TOKEN_AUTH
+        ReadAttributes:
+          - email
+          - email_verified
+          - given_name
+          - custom:role
+        WriteAttributes:
+          - email
+          - given_name
+          - custom:role
+    AdminsGroup:
+      Type: AWS::Cognito::UserPoolGroup
+      Properties:
+        GroupName: admins
+        UserPoolId: !Ref UserPool
+        Description: Users allowed to manage lessons.
+        Precedence: 0
+    ValkeyCache:
+      Type: AWS::ElastiCache::ServerlessCache
+      Properties:
+        ServerlessCacheName: ${self:service}-${sls:stage}-valkey
+        Engine: valkey
+        MajorEngineVersion: '7'
+        Description: Valkey cache for ${self:service} ${sls:stage}.
+        CacheUsageLimits:
+          DataStorage:
+            Maximum: 1
+            Unit: GB
+          ECPUPerSecond:
+            Maximum: 1000
+        SnapshotRetentionLimit: 0
+  Outputs:
+    UserPoolId:
+      Value: !Ref UserPool
+    UserPoolArn:
+      Value: !GetAtt UserPool.Arn
+    UserPoolProviderURL:
+      Value: !GetAtt UserPool.ProviderURL
+    UserPoolClientId:
+      Value: !Ref UserPoolClient
+    ValkeyCacheName:
+      Value: !Ref ValkeyCache
+    ValkeyCacheArn:
+      Value: !GetAtt ValkeyCache.ARN
+    ValkeyCacheEndpointAddress:
+      Value: !GetAtt ValkeyCache.Endpoint.Address
+    ValkeyCacheEndpointPort:
+      Value: !GetAtt ValkeyCache.Endpoint.Port
+    ValkeyCacheReaderEndpointAddress:
+      Value: !GetAtt ValkeyCache.ReaderEndpoint.Address
+    ValkeyCacheReaderEndpointPort:
+      Value: !GetAtt ValkeyCache.ReaderEndpoint.Port
